@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conway's Game of Life</title>
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom font and base styling */
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        /* Style for the canvas to look like a grid */
+        canvas {
+            background-color: #ffffff;
+            /* A subtle grid pattern using linear gradients */
+            background-image:
+                linear-gradient(to right, #f0f0f0 1px, transparent 1px),
+                linear-gradient(to bottom, #f0f0f0 1px, transparent 1px);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl bg-white p-6 sm:p-8 rounded-2xl shadow-xl">
+        
+        <!-- Header -->
+        <div class="text-center mb-6">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">Conway's Game of Life</h1>
+            <p class="text-gray-600 mt-2">Click on cells to set the initial state, then press Start.</p>
+        </div>
+
+        <!-- Canvas for the game -->
+        <div class="w-full aspect-video sm:aspect-[2/1] bg-gray-200 rounded-lg overflow-hidden shadow-inner mb-6">
+            <canvas id="gameCanvas" class="w-full h-full"></canvas>
+        </div>
+
+        <!-- Control Panel -->
+        <div classclass="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            
+            <!-- Start/Stop Button -->
+            <button id="startStopButton" class="col-span-2 sm:col-span-1 w-full flex items-center justify-center p-3 bg-blue-600 text-white rounded-lg shadow-md hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-all duration-150 font-semibold">
+                <!-- Play Icon -->
+                <svg id="playIcon" class="w-5 h-5 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 0111 8v4a1 1 0 01-1.445.894l-3-2a1 1 0 010-1.788l3-2z" clip-rule="evenodd"></path>
+                </svg>
+                <!-- Pause Icon -->
+                <svg id="pauseIcon" class="w-5 h-5 mr-2 hidden" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1H9a1 1 0 01-1-1V7z" clip-rule="evenodd"></path>
+                </svg>
+                <span id="startStopText">Start</span>
+            </button>
+
+            <!-- Step Button -->
+            <button id="stepButton" class="p-3 bg-gray-200 text-gray-800 rounded-lg shadow-md hover:bg-gray-300 active:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-opacity-50 transition-all duration-150 font-semibold">Step</button>
+
+            <!-- Randomize Button -->
+            <button id="randomizeButton" class="p-3 bg-gray-200 text-gray-800 rounded-lg shadow-md hover:bg-gray-300 active:bg-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-opacity-50 transition-all duration-150 font-semibold">Randomize</button>
+
+            <!-- Reset Button -->
+            <button id="resetButton" class="p-3 bg-red-500 text-white rounded-lg shadow-md hover:bg-red-600 active:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-opacity-50 transition-all duration-150 font-semibold">Reset</button>
+
+            <!-- Speed Slider -->
+            <div class="col-span-2 sm:col-span-4 mt-4">
+                <label for="speedSlider" class="block text-sm font-medium text-gray-700 mb-1">Speed (Slower <-> Faster)</label>
+                <input type="range" id="speedSlider" min="50" max="1000" value="200" step="50" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                    <span>50ms</span>
+                    <span>1000ms</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- 1. Setup and Configuration ---
+
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+
+            // Get UI Elements
+            const startStopButton = document.getElementById('startStopButton');
+            const startStopText = document.getElementById('startStopText');
+            const playIcon = document.getElementById('playIcon');
+            const pauseIcon = document.getElementById('pauseIcon');
+            const stepButton = document.getElementById('stepButton');
+            const randomizeButton = document.getElementById('randomizeButton');
+            const resetButton = document.getElementById('resetButton');
+            const speedSlider = document.getElementById('speedSlider');
+
+            // Grid Parameters
+            const CELL_SIZE = 10; // Size of each cell in pixels
+            let COLS, ROWS;
+
+            // Colors
+            const ALIVE_COLOR = '#374151'; // A dark gray
+            const DEAD_COLOR = '#FFFFFF'; // White
+            const GRID_COLOR = '#f0f0f0'; // Light gray for grid lines
+            
+            // Simulation State
+            let grid;
+            let nextGrid;
+            let isRunning = false;
+            let simulationTimeout;
+            let simulationSpeed = 1050 - speedSlider.value; // Invert slider value (higher value = slower)
+
+            // --- 2. Helper Functions ---
+
+            // Creates a new 2D array for the grid
+            function createGrid(rows, cols) {
+                return new Array(rows).fill(null)
+                    .map(() => new Array(cols).fill(0));
+            }
+
+            // Resizes the canvas and recalculates grid dimensions
+            function resizeCanvas() {
+                const container = canvas.parentElement;
+                const containerWidth = container.clientWidth;
+                
+                // Calculate dimensions to maintain aspect ratio and snap to CELL_SIZE
+                const newWidth = Math.floor(containerWidth / CELL_SIZE) * CELL_SIZE;
+                // Try to maintain a 2:1 aspect ratio, but snap to CELL_SIZE
+                const newHeight = Math.floor((newWidth / 2) / CELL_SIZE) * CELL_SIZE;
+
+                canvas.width = newWidth;
+                canvas.height = newHeight;
+                
+                COLS = Math.floor(canvas.width / CELL_SIZE);
+                ROWS = Math.floor(canvas.height / CELL_SIZE);
+
+                // Update canvas background size to match new cell size
+                canvas.style.backgroundSize = `${CELL_SIZE}px ${CELL_SIZE}px`;
+
+                // Re-initialize grids with new dimensions
+                grid = createGrid(ROWS, COLS);
+                nextGrid = createGrid(ROWS, COLS);
+                
+                // Redraw the cleared grid
+                drawGrid();
+            }
+
+            // Fills the grid with a random pattern
+            function randomizeGrid() {
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        grid[r][c] = Math.random() > 0.7 ? 1 : 0; // ~30% live cells
+                    }
+                }
+            }
+            
+            // Clears the grid
+            function clearGrid() {
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        grid[r][c] = 0;
+                    }
+                }
+            }
+
+            // --- 3. Core Game Logic ---
+
+            // Counts live neighbors for a cell (with wrapping edges)
+            function countNeighbors(r, c) {
+                let count = 0;
+                for (let i = -1; i < 2; i++) {
+                    for (let j = -1; j < 2; j++) {
+                        if (i === 0 && j === 0) continue; // Skip self
+
+                        const row = (r + i + ROWS) % ROWS;
+                        const col = (c + j + COLS) % COLS;
+                        
+                        count += grid[row][col];
+                    }
+                }
+                return count;
+            }
+
+            // Computes the next generation based on the rules
+            function computeNextGeneration() {
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const neighbors = countNeighbors(r, c);
+                        const state = grid[r][c];
+
+                        // Rule 1: Underpopulation (dies)
+                        if (state === 1 && neighbors < 2) {
+                            nextGrid[r][c] = 0;
+                        }
+                        // Rule 2: Survival (lives)
+                        else if (state === 1 && (neighbors === 2 || neighbors === 3)) {
+                            nextGrid[r][c] = 1;
+                        }
+                        // Rule 3: Overpopulation (dies)
+                        else if (state === 1 && neighbors > 3) {
+                            nextGrid[r][c] = 0;
+                        }
+                        // Rule 4: Reproduction (becomes alive)
+                        else if (state === 0 && neighbors === 3) {
+                            nextGrid[r][c] = 1;
+                        }
+                        // Stays dead
+                        else {
+                            nextGrid[r][c] = 0;
+                        }
+                    }
+                }
+
+                // Swap the grids
+                [grid, nextGrid] = [nextGrid, grid];
+            }
+
+            // --- 4. Drawing and Animation ---
+
+            // Draws the current state of the grid onto the canvas
+            function drawGrid() {
+                if (!ctx) return;
+                
+                // Clear the canvas
+                ctx.fillStyle = DEAD_COLOR;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // Draw live cells
+                ctx.fillStyle = ALIVE_COLOR;
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        if (grid[r][c] === 1) {
+                            // Draw the cell, leaving a 1px gap for the grid line
+                            ctx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE - 1, CELL_SIZE - 1);
+                        }
+                    }
+                }
+            }
+
+            // The main animation loop
+            function gameLoop() {
+                if (!isRunning) {
+                    return;
+                }
+
+                computeNextGeneration();
+                drawGrid();
+
+                // Schedule the next frame
+                simulationTimeout = setTimeout(gameLoop, simulationSpeed);
+            }
+
+            // --- 5. User Interaction (Event Handlers) ---
+            
+            // Toggles the simulation state
+            function toggleSimulation() {
+                isRunning = !isRunning;
+                if (isRunning) {
+                    // --- START ---
+                    startStopText.textContent = 'Stop';
+                    playIcon.classList.add('hidden');
+                    pauseIcon.classList.remove('hidden');
+                    startStopButton.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'active:bg-blue-800');
+                    startStopButton.classList.add('bg-yellow-500', 'hover:bg-yellow-600', 'active:bg-yellow-700');
+                    // Disable other buttons
+                    stepButton.disabled = true;
+                    randomizeButton.disabled = true;
+                    resetButton.disabled = true;
+                    stepButton.classList.add('opacity-50', 'cursor-not-allowed');
+                    randomizeButton.classList.add('opacity-50', 'cursor-not-allowed');
+                    resetButton.classList.add('opacity-50', 'cursor-not-allowed');
+                    // Start loop
+                    gameLoop();
+                } else {
+                    // --- STOP ---
+                    startStopText.textContent = 'Start';
+                    playIcon.classList.remove('hidden');
+                    pauseIcon.classList.add('hidden');
+                    startStopButton.classList.remove('bg-yellow-500', 'hover:bg-yellow-600', 'active:bg-yellow-700');
+                    startStopButton.classList.add('bg-blue-600', 'hover:bg-blue-700', 'active:bg-blue-800');
+                    // Enable other buttons
+                    stepButton.disabled = false;
+                    randomizeButton.disabled = false;
+                    resetButton.disabled = false;
+                    stepButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                    randomizeButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                    resetButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                    // Stop loop
+                    clearTimeout(simulationTimeout);
+                }
+            }
+
+            // Start/Stop Button
+            startStopButton.addEventListener('click', toggleSimulation);
+
+            // Step Button
+            stepButton.addEventListener('click', () => {
+                if (isRunning) return;
+                computeNextGeneration();
+                drawGrid();
+            });
+
+            // Randomize Button
+            randomizeButton.addEventListener('click', () => {
+                if (isRunning) return;
+                randomizeGrid();
+                drawGrid();
+            });
+
+            // Reset Button
+            resetButton.addEventListener('click', () => {
+                if (isRunning) return;
+                clearGrid();
+                drawGrid();
+            });
+
+            // Speed Slider
+            speedSlider.addEventListener('input', (e) => {
+                // Higher slider value means faster, so we subtract it from a max
+                simulationSpeed = 1050 - e.target.value;
+            });
+
+            // Canvas Click (Modify starting parameters)
+            canvas.addEventListener('click', (e) => {
+                if (isRunning) return; // Don't allow editing while running
+
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                // Convert pixel coordinates to grid coordinates
+                const col = Math.floor(x / CELL_SIZE);
+                const row = Math.floor(y / CELL_SIZE);
+
+                // Ensure click is within bounds
+                if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+                    // Toggle the cell's state
+                    grid[row][col] = grid[row][col] ? 0 : 1;
+                    // Redraw the grid to show the change
+                    drawGrid();
+                }
+            });
+
+            // Resize listener
+            window.addEventListener('resize', () => {
+                if (isRunning) {
+                    toggleSimulation(); // Stop simulation on resize
+                }
+                resizeCanvas();
+            });
+
+            // --- 6. Initialization ---
+            resizeCanvas(); // Initial setup
+        });
+    </script>
+</body>
+</html>
